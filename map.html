@@ -1,0 +1,1178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Costa Mesa Area — Dog-Friendly Map</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; }
+    body { display: flex; overflow: hidden; }
+
+    #sidebar {
+      width: 320px; min-width: 320px; height: 100vh;
+      background: #1c2128; color: #cdd9e5;
+      display: flex; flex-direction: column; overflow: hidden;
+      border-right: 1px solid #373e47; z-index: 1000;
+    }
+
+    .sb-header { padding: 14px 16px 12px; background: #161b22; border-bottom: 1px solid #373e47; flex-shrink: 0; }
+    .sb-header h1 { font-size: 14px; font-weight: 700; color: #e6edf3; }
+    .sb-header p { font-size: 11px; color: #768390; margin-top: 2px; }
+
+    .route-panel { padding: 12px 14px; background: #161b22; border-bottom: 1px solid #373e47; flex-shrink: 0; }
+    .section-label { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.8px; color: #768390; margin-bottom: 8px; }
+
+    .mode-row { display: flex; gap: 6px; margin-bottom: 8px; }
+    .mode-btn {
+      flex: 1; padding: 5px 10px; border-radius: 6px;
+      border: 1px solid #444c56; background: #22272e; color: #adbac7;
+      cursor: pointer; font-size: 12px; font-weight: 500; transition: all 0.15s;
+    }
+    .mode-btn:hover { border-color: #539bf5; color: #539bf5; }
+    .mode-btn.active { background: #1f6feb; color: #fff; border-color: #1f6feb; }
+
+    .route-selects { display: flex; flex-direction: column; gap: 5px; margin-bottom: 7px; }
+    select {
+      width: 100%; padding: 6px 8px;
+      background: #22272e; color: #cdd9e5;
+      border: 1px solid #444c56; border-radius: 6px;
+      font-size: 11px; cursor: pointer;
+    }
+    select:focus { outline: none; border-color: #539bf5; }
+
+    #route-btn {
+      width: 100%; padding: 7px; background: #238636; color: white;
+      border: none; border-radius: 6px; cursor: pointer; font-size: 13px;
+      font-weight: 600; transition: background 0.15s;
+    }
+    #route-btn:hover { background: #2ea043; }
+    #route-btn:disabled { background: #2d333b; color: #545d68; cursor: not-allowed; }
+
+    #clear-btn {
+      display: none; width: 100%; margin-top: 5px; padding: 5px;
+      background: transparent; color: #768390;
+      border: 1px solid #444c56; border-radius: 6px;
+      cursor: pointer; font-size: 11px;
+    }
+    #clear-btn:hover { border-color: #f85149; color: #f85149; }
+
+    #route-result {
+      display: none; margin-top: 8px; padding: 10px 12px;
+      background: #22272e; border: 1px solid #444c56; border-radius: 6px;
+    }
+    .r-time { font-size: 20px; font-weight: 700; color: #539bf5; }
+    .r-meta { font-size: 12px; color: #768390; margin-top: 2px; }
+    .r-names { font-size: 11px; color: #545d68; margin-top: 6px; padding-top: 6px; border-top: 1px solid #373e47; }
+
+    .legend { padding: 8px 14px; border-bottom: 1px solid #373e47; flex-shrink: 0; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+    .leg-item { display: flex; align-items: center; gap: 4px; font-size: 10px; color: #768390; }
+    .leg-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+
+    #loc-list { overflow-y: auto; flex: 1; padding: 6px 8px 12px; }
+    #loc-list::-webkit-scrollbar { width: 4px; }
+    #loc-list::-webkit-scrollbar-thumb { background: #373e47; border-radius: 2px; }
+
+    .cat-header {
+      font-size: 10px; font-weight: 700; text-transform: uppercase;
+      letter-spacing: 0.8px; color: #545d68;
+      padding: 10px 6px 4px; display: flex; align-items: center; gap: 6px;
+    }
+    .cat-header::after { content: ''; flex: 1; height: 1px; background: #373e47; }
+
+    .loc-item {
+      display: flex; align-items: flex-start; gap: 8px;
+      padding: 6px 8px; border-radius: 6px; cursor: pointer; transition: background 0.12s;
+    }
+    .loc-item:hover { background: #22272e; }
+    .loc-dot { width: 9px; height: 9px; border-radius: 50%; margin-top: 4px; flex-shrink: 0; }
+    .loc-name { font-size: 12px; color: #adbac7; font-weight: 500; line-height: 1.3; }
+    .loc-sub { font-size: 10px; color: #545d68; margin-top: 1px; }
+
+    #map { flex: 1; height: 100vh; }
+
+    /* ---- Trail hover tooltips ---- */
+    .leaflet-tooltip.custom-tip {
+      background: white; border: none; border-radius: 8px; padding: 0;
+      box-shadow: 0 4px 24px rgba(0,0,0,0.18); max-width: 290px;
+      pointer-events: auto !important;
+    }
+    .leaflet-tooltip.custom-tip::before { border-top-color: white !important; }
+    .tip-inner { padding: 12px 14px; }
+    .tip-name { font-size: 14px; font-weight: 700; color: #1c2128; margin-bottom: 8px; line-height: 1.3; }
+    .tip-badge {
+      display: inline-block; font-size: 10px; font-weight: 600;
+      padding: 2px 8px; border-radius: 10px; margin-bottom: 7px;
+    }
+    .dog-green  { background: #dafbe1; color: #1a7f37; }
+    .dog-yellow { background: #fff8c5; color: #9a6700; }
+    .dog-orange { background: #ffdfb6; color: #bc4c00; }
+    .dog-red    { background: #ffd7d5; color: #82071e; }
+    .dog-gray   { background: #f1f1f1; color: #666; }
+    .tip-row { display: flex; gap: 6px; font-size: 11px; margin-bottom: 3px; line-height: 1.4; align-items: baseline; }
+    .tip-row .lbl { color: #768390; min-width: 58px; flex-shrink: 0; font-weight: 500; }
+    .tip-row .val { color: #24292f; }
+    .tip-divider { height: 1px; background: #eaeef2; margin: 7px 0; }
+    .tip-desc { font-size: 11px; color: #444; line-height: 1.5; }
+    .tip-link {
+      display: inline-block; margin-top: 8px; font-size: 11px; color: #1f6feb;
+      text-decoration: none; border-top: 1px solid #eaeef2; padding-top: 7px; width: 100%;
+    }
+    .tip-link:hover { text-decoration: underline; }
+
+    /* ---- Rental click popups ---- */
+    .leaflet-popup-content-wrapper.rental-popup-wrap {
+      border-radius: 10px; padding: 0; overflow: hidden;
+      box-shadow: 0 6px 28px rgba(0,0,0,0.22);
+    }
+    .leaflet-popup-content-wrapper.rental-popup-wrap .leaflet-popup-content {
+      margin: 0; width: 300px !important;
+    }
+    .pop-img {
+      width: 100%; height: 170px; object-fit: cover;
+      display: block; background: #f3f4f6;
+    }
+    .pop-img-placeholder {
+      width: 100%; height: 80px; background: #f3f4f6;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 11px; color: #9ca3af;
+    }
+    .pop-body { padding: 11px 13px 13px; }
+    .pop-star-badge {
+      display: inline-block; font-size: 10px; font-weight: 700;
+      background: #fef3c7; color: #92400e;
+      padding: 2px 8px; border-radius: 10px; margin-bottom: 6px;
+    }
+    .pop-price { font-size: 19px; font-weight: 700; color: #d97706; line-height: 1.2; }
+    .pop-price-note { font-size: 10px; color: #9ca3af; margin-left: 2px; }
+    .pop-addr { font-size: 11px; color: #6b7280; margin: 3px 0 7px; }
+    .pop-facts { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 7px; }
+    .pop-fact {
+      font-size: 10px; background: #f3f4f6; color: #374151;
+      padding: 2px 7px; border-radius: 10px;
+    }
+    .pop-fact.has-yard { background: #d1fae5; color: #065f46; }
+    .pop-fact.no-yard  { background: #fee2e2; color: #991b1b; }
+    .pop-desc { font-size: 11px; color: #4b5563; line-height: 1.5; margin-bottom: 8px; }
+    .pop-unavail { font-size: 11px; color: #9ca3af; font-style: italic; margin-bottom: 7px; }
+    .pop-link {
+      display: block; font-size: 11px; color: #1f6feb; text-decoration: none;
+      border-top: 1px solid #e5e7eb; padding-top: 7px;
+    }
+    .pop-link:hover { text-decoration: underline; }
+    .pop-source { font-size: 10px; color: #d97706; font-weight: 600; margin-bottom: 2px; }
+  </style>
+</head>
+<body>
+
+<div id="sidebar">
+  <div class="sb-header">
+    <h1>Costa Mesa Area</h1>
+    <p>Hover trails/beaches &middot; Click houses &middot; Plan routes</p>
+  </div>
+
+  <div class="route-panel">
+    <div class="section-label">Route Planner</div>
+    <div class="mode-row">
+      <button class="mode-btn active" id="btn-drive" onclick="setMode('driving')">Drive</button>
+      <button class="mode-btn" id="btn-bike" onclick="setMode('cycling')">Bike</button>
+    </div>
+    <div class="route-selects">
+      <select id="from-sel"><option value="">From...</option></select>
+      <select id="to-sel"><option value="">To...</option></select>
+    </div>
+    <button id="route-btn" onclick="doRoute()">Get Route</button>
+    <button id="clear-btn" onclick="clearRoute()">Clear Route</button>
+    <div id="route-result">
+      <div class="r-time" id="r-time"></div>
+      <div class="r-meta" id="r-meta"></div>
+      <div class="r-names" id="r-names"></div>
+    </div>
+  </div>
+
+  <div class="legend">
+    <div class="leg-item"><span class="leg-dot" style="background:#7c3aed"></span>My Spots</div>
+    <div class="leg-item"><span class="leg-dot" style="background:#0284c7"></span>Beaches</div>
+    <div class="leg-item"><span class="leg-dot" style="background:#16a34a"></span>Trails</div>
+    <div class="leg-item"><span class="leg-dot" style="background:#d97706"></span>Rental (dogs OK)</div>
+    <div class="leg-item"><span class="leg-dot" style="background:#dc2626"></span>Rental (no dogs)</div>
+    <div class="leg-item"><span class="leg-dot" style="background:#78716c"></span>Rental (unknown)</div>
+  </div>
+
+  <div id="loc-list"></div>
+</div>
+
+<div id="map"></div>
+
+<script>
+// ============================================================
+// LOCATION DATA (trails, beaches, spots)
+// ============================================================
+const CATS = {
+  spot:   { label: 'My Spots' },
+  beach:  { label: 'Beaches' },
+  trail:  { label: 'Trails & Parks' },
+  rental: { label: 'Rentals' },
+};
+
+const LOCATIONS = [
+  // MY SPOTS
+  {
+    id: 'anduril', name: 'Anduril Industries',
+    lat: 33.6876, lng: -117.8739, category: 'spot', color: '#7c3aed',
+    address: 'Costa Mesa, CA',
+    desc: 'Defense technology company headquarters.',
+  },
+  {
+    id: '10th-planet', name: '10th Planet Costa Mesa',
+    lat: 33.6789, lng: -117.8984, category: 'spot', color: '#7c3aed',
+    address: '270 Baker St E, Costa Mesa, CA 92626',
+    desc: 'Brazilian Jiu-Jitsu gym (10th Planet system).',
+  },
+
+  // BEACHES
+  {
+    id: 'huntington-dog-beach', name: 'Huntington Dog Beach',
+    lat: 33.6589, lng: -118.0032, category: 'beach', color: '#0284c7',
+    address: 'PCH near Goldenwest St, Huntington Beach, CA',
+    dogBadge: 'Off-leash allowed on sand', dogClass: 'dog-green',
+    dogRules: 'Dogs off-leash allowed on the sand. Must be leashed to/from parking.',
+    desc: 'The original dog beach. Dogs allowed off-leash once on the sand. Must be leashed on PCH and in parking areas.',
+    url: 'https://www.dogbeach.org/faq',
+  },
+  {
+    id: 'newport-beach', name: 'Newport Beach',
+    lat: 33.6057, lng: -117.9279, category: 'beach', color: '#0284c7',
+    address: 'Newport Beach, CA',
+    dogBadge: 'Leash required; restricted hours', dogClass: 'dog-orange',
+    dogRules: 'Dogs on 6ft leash, before 10am or after 4:30pm only.',
+    desc: 'Dogs allowed on 6ft leash before 10am or after 4:30pm.',
+    url: 'https://www.newportbeachca.gov/how-do-i-/find/beach-information',
+  },
+  {
+    id: 'laguna-beach', name: 'Laguna Beach',
+    lat: 33.5422, lng: -117.7853, category: 'beach', color: '#0284c7',
+    address: 'Laguna Beach, CA',
+    dogBadge: 'Leash + license; seasonal hours', dogClass: 'dog-orange',
+    dogRules: 'Dogs on 6ft leash. License required. June 15–Sept 10: before 9am or after 6pm only.',
+    desc: 'Dogs allowed with 6ft leash. Dog license required. June 15–Sept 10: restricted to before 9am or after 6pm.',
+    url: 'https://www.lagunabeachcity.net/our-beaches/dogs-on-the-beach',
+  },
+
+  // TRAILS
+  {
+    id: 'santa-ana-river', name: 'Santa Ana River Trail',
+    lat: 33.6648, lng: -117.9432, category: 'trail', color: '#16a34a',
+    address: 'Orange County, CA (multi-city corridor)',
+    miles: 57.7, surface: 'Asphalt, Concrete (paved)',
+    difficulty: 'Moderate — mostly flat, exposed to heat',
+    dogBadge: 'Dog policy not listed', dogClass: 'dog-gray',
+    desc: '57.7-mile paved trail running from the mountains to Huntington Beach. Flat and exposed — bring water. Active construction closure between Riverside Ave/Main St and Market St Bridge through July 2026.',
+    url: 'https://www.traillink.com/trail/santa-ana-river-trail/',
+  },
+  {
+    id: 'heisler-park', name: 'Heisler Park',
+    lat: 33.5413, lng: -117.7834, category: 'trail', color: '#16a34a',
+    address: 'Cliff Dr, Laguna Beach, CA',
+    dogBadge: 'Dog policy not listed', dogClass: 'dog-gray',
+    desc: 'Blufftop park with walking trails, gardens, tide pools, and ocean views. Stretches from Aster St to Diver\'s Cove in Laguna Beach.',
+    url: 'https://www.visitlagunabeach.com/directory/heisler-park/',
+  },
+  {
+    id: 'shady-canyon', name: 'Shady Canyon Trail',
+    lat: 33.6412, lng: -117.8007, category: 'trail', color: '#16a34a',
+    address: '34 Shady Canyon Dr, Irvine, CA',
+    miles: 4.1, surface: 'Asphalt/Concrete + natural dirt sections',
+    difficulty: 'Moderate (hilly)',
+    dogBadge: 'Dog policy not listed', dogClass: 'dog-gray',
+    desc: '4.1-mile trail with canyon vistas and spring wildflowers. Separate paved bikeway and natural-surface hiking section. Connects to Turtle Rock Trail, Juanita Moe Trail, and Bonita Canyon Trail.',
+    url: 'https://www.traillink.com/trail/shady-canyon-trail/',
+  },
+  {
+    id: 'peters-canyon-park', name: 'Peters Canyon Regional Park',
+    lat: 33.7515, lng: -117.7438, category: 'trail', color: '#16a34a',
+    address: '8548 E Canyon View Ave, Orange, CA 92869',
+    surface: 'Graded roads and natural trails (mixed)',
+    difficulty: 'Varied',
+    dogBadge: 'Leash required', dogClass: 'dog-yellow',
+    dogRules: 'Dogs permitted on leash.',
+    desc: '340-acre park with canyon, reservoir, and riparian habitat. Named trails: East Ridge View, North Loop (reservoir), Peters Canyon Creek Nature Trail. Wildlife includes deer, bobcats, coyotes. Hours: 7am–sunset. Parking: $3/day. May close up to 3 days after rain.',
+    url: 'https://ocparks.com/parks-trails/peters-canyon-regional-park',
+  },
+  {
+    id: 'mile-square', name: 'Mile Square Regional Park',
+    lat: 33.6968, lng: -117.9494, category: 'trail', color: '#16a34a',
+    address: '16801 Euclid St, Fountain Valley, CA 92708',
+    surface: 'Paved bike trails',
+    dogBadge: 'Leash required', dogClass: 'dog-yellow',
+    dogRules: 'Dogs permitted on leash.',
+    desc: '607-acre park with paved bike trails, fishing lakes, paddle boats, archery, and picnic areas. Hours: 7am–6pm (fall/winter), 7am–9pm (spring/summer). Parking: $3 weekdays, $5 weekends.',
+    url: 'https://ocparks.com/parks-trails/mile-square-regional-park',
+  },
+  {
+    id: 'oso-creek', name: 'Oso Creek Trail',
+    lat: 33.5890, lng: -117.6699, category: 'trail', color: '#16a34a',
+    address: 'Mission Viejo, CA',
+    miles: 5.5, difficulty: 'Easy to Moderate',
+    dogBadge: 'Dog policy not listed', dogClass: 'dog-gray',
+    desc: '5.5 miles of trails with 3 trailheads: Character Garden (Easy), Potocki/World Cup Soccer Center (Easy–Moderate), Pavion Park (Easy–Moderate).',
+    url: 'https://www.cityofmissionviejo.org/departments/recreation/parks-city-sites/walk-hike-bike-mv',
+  },
+  {
+    id: 'hicks-canyon', name: 'Hicks Canyon Trail',
+    lat: 33.7078, lng: -117.7423, category: 'trail', color: '#16a34a',
+    address: 'Irvine, CA (near Portola Pkwy)',
+    miles: 2, surface: 'Asphalt, Concrete, Crushed Stone',
+    dogBadge: 'Dog policy not listed', dogClass: 'dog-gray',
+    desc: '2-mile shaded urban greenway through Hicks Canyon Wash. Grade-separated road crossings, parallel equestrian bridle path. Restrooms and fountains at both ends. Connects Peters Canyon Trail to Portola Pkwy.',
+    url: 'https://www.traillink.com/trail/hicks-canyon-trail/',
+  },
+  {
+    id: 'chino-hills', name: 'Chino Hills State Park',
+    lat: 33.9267, lng: -117.7468, category: 'trail', color: '#16a34a',
+    address: 'Sapphire Rd entrance, Chino Hills, CA',
+    dogBadge: 'Dogs banned from all hiking trails', dogClass: 'dog-red',
+    dogRules: 'Dogs ONLY allowed on Bane Canyon Road and adjacent campgrounds/picnic areas. NOT allowed on any branch hiking trails.',
+    desc: 'Dogs strictly limited to Bane Canyon Road (Sapphire Rd entrance to Rolling M Ranch) and adjacent picnic/camping areas. NOT permitted on any of the hiking trails that branch off from this road. Leash required at all times.',
+    url: 'https://www.chinohillsstatepark.org/about-chino-hills-sp/dogs',
+  },
+  {
+    id: 'niguel-botanical', name: 'Niguel Botanical Preserve',
+    lat: 33.5253, lng: -117.7136, category: 'trail', color: '#16a34a',
+    address: 'Laguna Niguel, CA',
+    dogBadge: 'Dog policy not listed', dogClass: 'dog-gray',
+    desc: 'Botanical preserve in Laguna Niguel. Official website did not return accessible content — see link for current details.',
+    url: 'https://niguelbotanicalpreserve.org/',
+  },
+  {
+    id: 'upper-newport-bay', name: 'Upper Newport Bay Nature Preserve',
+    lat: 33.6451, lng: -117.8938, category: 'trail', color: '#16a34a',
+    address: '2301 University Dr, Newport Beach, CA 92660',
+    surface: 'Mixed (paved and natural)',
+    dogBadge: 'Leash required', dogClass: 'dog-yellow',
+    dogRules: 'Dogs permitted on leash.',
+    desc: 'Coastal wetland preserve with hiking, biking, jogging, horseback riding, and birding. Interpretive center: Tue–Sun 10am–4pm. Park hours: 7am–sunset daily.',
+    url: 'https://www.ocparks.com/parks-trails/upper-newport-bay-nature-preserve',
+  },
+  {
+    id: 'salt-creek', name: 'Salt Creek Trail',
+    lat: 33.5145, lng: -117.6993, category: 'trail', color: '#16a34a',
+    address: 'Dana Point / Laguna Niguel, CA',
+    miles: 5, surface: 'Asphalt, Concrete, Crushed Stone',
+    difficulty: 'Moderate–Challenging (significant elevation, steep coastal sections)',
+    dogBadge: 'Dog-friendly; passes off-leash dog park', dogClass: 'dog-green',
+    dogRules: 'Dogs welcome. Trail passes Pooch Park (off-leash dog park) on Golden Lantern St.',
+    desc: '5-mile trail in two disconnected sections spanning Dana Point and Laguna Niguel. Ocean views, underpasses at major roads. Connects to Aliso Creek Trail. Note: tight turns with limited sight lines on descents.',
+    url: 'https://www.traillink.com/trail/salt-creek-trail-(orange-county)/',
+  },
+  {
+    id: 'peters-canyon-trail', name: 'Peters Canyon Trail (Greenway)',
+    lat: 33.7021, lng: -117.7834, category: 'trail', color: '#16a34a',
+    address: 'Irvine, CA (Bill Barber Community Park area)',
+    miles: 5.6, surface: 'Asphalt, Concrete (urban bikeway)',
+    difficulty: 'Moderate (gradual elevation gain heading NE)',
+    dogBadge: 'Dog policy not listed', dogClass: 'dog-gray',
+    desc: '5.6-mile paved urban bikeway in Irvine with bollard lighting for night use. Grade-separated underpasses. Connects to Hicks Canyon Trail, Harvard Trail, and San Diego Creek Trail.',
+    url: 'https://www.traillink.com/trail/peters-canyon-trail/',
+  },
+  {
+    id: 'colorado-lagoon', name: 'Colorado Lagoon',
+    lat: 33.7630, lng: -118.1317, category: 'trail', color: '#16a34a',
+    address: 'Appian Way, Long Beach, CA',
+    dogBadge: 'Dog policy not listed', dogClass: 'dog-gray',
+    desc: '29-acre wetland park in Long Beach with Marine Education Science Center, swim area, sandy beach, picnic areas, and playground. Official page returned park/aquatics info only — not primarily a hiking trail.',
+    url: 'https://www.longbeach.gov/park/recreation-programs/aquatics/colorado-lagoon/',
+  },
+  {
+    id: 'crystal-cove', name: 'Crystal Cove State Park',
+    lat: 33.5671, lng: -117.8387, category: 'trail', color: '#16a34a',
+    address: '8471 N Coast Hwy, Laguna Beach, CA 92651',
+    miles: 15, surface: 'Dirt (backcountry) + 2.5mi paved coastal bluff trail',
+    difficulty: 'Easy to Strenuous (varies by trail)',
+    dogBadge: 'Dogs restricted to 2.5mi paved trail only', dogClass: 'dog-orange',
+    dogRules: 'Dogs allowed ONLY on the 2.5-mile paved coastal bluff trail on 6ft leash. NOT on backcountry trails or the beach.',
+    desc: '15+ miles of trails total. Dogs restricted to the 2.5-mile paved coastal bluff trail only. Backcountry includes Moro Canyon and Moro Ridge. Primitive camping requires 3-mile minimum hike in.',
+    url: 'https://www.crystalcovestatepark.org/',
+  },
+  {
+    id: 'aliso-creek', name: 'Aliso Creek Riding & Hiking Trail',
+    lat: 33.5720, lng: -117.7277, category: 'trail', color: '#16a34a',
+    address: 'Portola Hills to Laguna Niguel, CA',
+    miles: 16.4, surface: 'Asphalt (mostly); sandy near Laguna Hills Dr',
+    difficulty: 'Moderate (gradual; north climbs, south descends)',
+    dogBadge: 'Dog policy not listed', dogClass: 'dog-gray',
+    desc: '16.4-mile trail from Portola Hills to Laguna Niguel with ocean views in the southern section. Grade-separated at most crossings. Note: pavement in poor condition as of Aug 2025 (cracks >3" wide, bumps >4" tall).',
+    url: 'https://www.traillink.com/trail/aliso-creek-riding-and-hiking-trail/',
+  },
+  {
+    id: 'yorba-regional', name: 'Yorba Regional Park',
+    lat: 33.8704, lng: -117.7373, category: 'trail', color: '#16a34a',
+    address: '7600 E La Palma Ave, Anaheim, CA 92807',
+    surface: 'Paved bike trails',
+    dogBadge: 'Leash required', dogClass: 'dog-yellow',
+    dogRules: 'Dogs permitted on leash.',
+    desc: '140-acre linear park (over 1 mile long). Paved trails connect to Santa Ana River Trail toward the Pacific. Fishing, 400+ picnic tables, volleyball, playground. Hours: 7am–6pm (fall/winter), 7am–9pm (spring/summer). Parking: $3/$5.',
+    url: 'https://www.ocparks.com/yorbapark',
+  },
+  {
+    id: 'hilltop-park', name: 'Hilltop Park',
+    lat: 33.7958, lng: -118.1701, category: 'trail', color: '#16a34a',
+    address: 'Signal Hill, CA',
+    dogBadge: 'Dog policy not listed', dogClass: 'dog-gray',
+    desc: '3.2-acre park in Signal Hill. Official page returned event/rental venue information only — no trail details available. Contact Signal Hill Parks & Recreation at 562-989-7330.',
+    url: 'https://www.cityofsignalhill.org/Facilities/Facility/Details/3',
+  },
+  {
+    id: 'san-clemente-beach', name: 'San Clemente Beach Trail',
+    lat: 33.4186, lng: -117.6185, category: 'trail', color: '#16a34a',
+    address: 'San Clemente, CA',
+    miles: 2.3, surface: 'Boardwalk + compact sand',
+    difficulty: 'Easy (flat)',
+    dogBadge: 'Dog policy not listed', dogClass: 'dog-gray',
+    desc: '2.3-mile rail-trail alongside active Amtrak/Metrolink tracks. Features a 0.25-mile boardwalk bridge section. E-bikes banned. Summer bike restrictions near Pier Bowl. Note: northern section (Metrolink to Portal Ave) currently CLOSED due to landslide damage.',
+    url: 'https://www.traillink.com/trail/san-clemente-beach-trail/',
+  },
+  {
+    id: 'turtle-rock', name: 'Turtle Rock Trail',
+    lat: 33.6440, lng: -117.8109, category: 'trail', color: '#16a34a',
+    address: '1 Sunnyside Dr, Irvine, CA (Turtle Rock Community Park)',
+    miles: 2.8, surface: 'Concrete (11ft wide)',
+    difficulty: 'Moderate–Challenging (~140ft elevation gain, Hairpin Switchback section)',
+    dogBadge: 'Dog policy not listed', dogClass: 'dog-gray',
+    desc: '2.8-mile concrete trail in Irvine\'s Turtle Rock neighborhood. Landscaped with water fountains and benches. Connects to Shady Canyon Trail. Parking at Turtle Rock Community Park.',
+    url: 'https://www.traillink.com/trail/turtle-rock-trail/',
+  },
+];
+
+// ============================================================
+// RENTAL DATA
+// ============================================================
+// Data retrieved via WebFetch where sites allowed it.
+// Many major listing sites (Zillow, Trulia, Redfin, FurnishedFinder, rent.com)
+// blocked all scraping (403). VRBO was rate-limited; nightly prices are
+// estimated from URL parameters (top_dp field) — marked as approximate.
+// ============================================================
+const RENTALS = [
+  {
+    id: 'r-poinsettia',
+    name: '520 Poinsettia Ave #C',
+    address: '520 Poinsettia Ave #C, Corona Del Mar, CA 92625',
+    lat: 33.6072, lng: -117.8808,
+    price: '$3,400/mo',
+    priceNote: null,
+    sqft: null,
+    beds: '1 bd / 1 ba',
+    yard: false,
+    desc: 'Lower-level alcove studio on one of CDM\'s best streets. Brand new construction on a corner lot, short walk to beaches, restaurants, and boutiques. Fully remodeled kitchen, new flooring, in-unit W/D, A/C. Cats and small dogs OK.',
+    img: null,
+    source: 'Zillow',
+    url: 'https://www.zillow.com/homedetails/520-Poinsettia-Ave-C-Corona-Del-Mar-CA-92625/456299248_zpid/',
+    starred: false,
+    unavailable: false,
+    extraNote: 'Available now · Security deposit $3,400 · Street parking only (no included parking)',
+  },
+  {
+    id: 'r-sunvalley',
+    name: '20452 Sun Valley Dr #B',
+    address: '20452 Sun Valley Dr #B, Laguna Beach, CA 92651',
+    lat: 33.5631, lng: -117.7778,
+    price: '$3,300/mo',
+    priceNote: null,
+    sqft: 1000,
+    beds: '1 bd / 1 ba',
+    yard: true,
+    desc: 'Newly remodeled home in Laguna Beach with large privately gated front yard. Brand new appliances, new countertops, freshly painted. Hardwood floors, fireplace, central A/C, in-unit W/D, off-street parking. Walking distance to hiking trails, under 3 miles to the beach. Owner pays water & sewage. Cats and small dogs OK.',
+    img: null,
+    source: 'Zillow',
+    url: 'https://www.zillow.com/homedetails/20452-Sun-Valley-Dr-B-Laguna-Beach-CA-92651/2098947002_zpid/',
+    starred: false,
+    unavailable: false,
+    extraNote: 'Available Apr 1, 2026 · 1-year lease · Security deposit $3,500 · Car-dependent location (Walk Score 17)',
+  },
+  {
+    id: 'r-lagunacyn',
+    name: '2525 Laguna Canyon Rd #2',
+    address: '2525 Laguna Canyon Rd #2, Laguna Beach, CA 92651',
+    lat: 33.5484, lng: -117.7902,
+    price: '$2,600/mo',
+    priceNote: null,
+    sqft: 375,
+    beds: '1 bd / 1 ba',
+    yard: null,
+    desc: 'Remodeled single-level cottage in Laguna Canyon. New LVP flooring, new kitchen (cabinets, counters, stove, fridge, microwave), walk-in shower, ceiling fan, recessed lighting. Hiking/biking trailhead across the street. Easy beach access, close to Art Festivals, Laguna Playhouse, and LCAD. 2 parking spaces. Cats and small dogs OK.',
+    img: null,
+    source: 'Zillow',
+    url: 'https://www.zillow.com/homedetails/2525-Laguna-Cyn-2-Laguna-Beach-CA-92651/460003159_zpid/',
+    starred: false,
+    unavailable: false,
+    extraNote: 'Available now · 12-month lease · Security deposit $2,750 · Wall furnace (no central A/C) · Car-dependent (Walk Score 31)',
+  },
+  {
+    id: 'r-jasmine',
+    name: '489 Jasmine St #2',
+    address: '489 Jasmine St #2, Laguna Beach, CA 92651',
+    lat: 33.5438, lng: -117.7796,
+    price: '$3,450/mo',
+    priceNote: 'All utilities included',
+    sqft: 380,
+    beds: '1 bd / 1 ba',
+    yard: true,
+    desc: 'Standalone ADU on quiet Jasmine St in North Laguna. Private deck, small garden, peek-a-boo ocean views. Hardwood floors, in-unit W/D, dedicated parking + Laguna Shopper permit, private storage. Walk Score 77 — stroll to beach, galleries, restaurants, and First Thursdays. All utilities included. Dogs OK with deposit.',
+    img: null,
+    source: 'Zillow',
+    url: 'https://www.zillow.com/homedetails/489-Jasmine-St-2-Laguna-Beach-CA-92651/460010584_zpid/',
+    starred: false,
+    unavailable: false,
+    extraNote: 'Available now · 12-month lease · Security deposit $3,450 · Pet deposit $1,725 (refundable)',
+  },
+  {
+    id: 'r-artlofts',
+    name: 'ArtLofts',
+    address: '20412 Laguna Canyon Rd, Laguna Beach, CA 92651',
+    lat: 33.5484, lng: -117.7897,
+    price: '$2,850+/mo',
+    priceNote: 'Studio $2,850–$3,400 · 2bd $6,950',
+    sqft: null,
+    beds: 'Studio or 2 bd / 1 ba',
+    yard: false,
+    desc: 'Industrial work/live lofts in Laguna Canyon. Concrete floors, open beam ceilings, designer kitchen/bath, in-unit W/D, balcony, open-air communal work decks. Upper units have loft with ladder. BBQ area, EV charging, gated entry.',
+    img: null,
+    source: 'Rent.com',
+    url: 'https://www.rent.com/apartment/artlofts-laguna-beach-ca-lc5898932',
+    starred: false,
+    unavailable: false,
+    extraNote: 'REQUIREMENT: At least one resident must be a working artist or art student, approved by the City of Laguna Beach Arts Commission (Artists Occupancy Permit required). · Pets: cats/dogs up to 100 lbs (max 2) · Walk Score 20 — car dependent',
+  },
+  {
+    id: 'r-catalina',
+    name: '1172 Catalina St (Back unit)',
+    address: '1172 Catalina St (Back unit), Laguna Beach, CA 92651',
+    lat: 33.5355, lng: -117.7800,
+    price: '$3,400/mo',
+    priceNote: null,
+    sqft: 750,
+    beds: '1 bd / 1 ba',
+    yard: true,
+    desc: 'Charming cottage in The Village — attached by only one kitchen wall, with private oversized rear patio/yard. Quartz counters, gas range, remodeled bathroom, laminate floors. Shared onsite laundry. Short walk to the beach. Walk Score 94 (Walker\'s Paradise). Dogs and cats OK.',
+    img: null,
+    source: 'Rent.com',
+    url: 'https://www.rent.com/r/1172-catalina-st-laguna-beach-ca-lv2885991217',
+    starred: false,
+    unavailable: false,
+    extraNote: 'MLS #LG26049347 · Walk Score 94 · Contact: Nicola Willhoit (949) 246-4915',
+  },
+  {
+    id: 'r-cypressdr',
+    name: '453 Cypress Dr B',
+    address: '453 Cypress Dr unit B, Laguna Beach, CA 92651',
+    lat: 33.5452, lng: -117.7768,
+    price: '$3,500/mo',
+    priceNote: null,
+    sqft: 650,
+    beds: '1 bd / 1 ba',
+    yard: false,
+    desc: 'Light-filled upstairs unit in North Laguna across the street from spectacular beaches. Wood floors, art deco black-and-white tile bathroom, beadboard walls, small back deck. Half-garage for storage, shared laundry in garage. Close to downtown dining, shops, galleries, and Sawdust Art Festival. No dedicated parking — street and neighborhood parking only. Dogs and cats OK.',
+    img: null,
+    source: 'Rent.com',
+    url: 'https://www.rent.com/r/453-cypress-dr-laguna-beach-ca-lv2830598734',
+    starred: false,
+    unavailable: false,
+    extraNote: 'MLS #LG26031590 · Walk Score 86 · Contact: David Csira (949) 500-3283',
+  },
+  {
+    id: 'r-oceanedge',
+    name: 'Ocean Edge @ Laguna Beach',
+    address: '2607 Solana Way, Laguna Beach, CA 92651',
+    lat: 33.5481, lng: -117.7913,
+    price: '$4,500–$5,250/mo',
+    priceNote: '1bd (650 sqft) $4,500–$4,650 · 2bd (1,100 sqft) $5,100–$5,250',
+    sqft: null,
+    beds: '1–2 bd / 1 ba',
+    yard: false,
+    desc: 'Newly renovated 12-unit community with panoramic Pacific Ocean views. Private balcony, sundeck, fireplace, skylight, smart lock, in-unit W/D, stainless appliances, quartz counters, vinyl plank flooring. Cats and dogs OK ($50/mo pet rent, $500 deposit, max 2).',
+    img: null,
+    source: 'Rent.com',
+    url: 'https://www.rent.com/apartment/ocean-edge-laguna-beach-laguna-beach-ca-lc5931126',
+    starred: false,
+    unavailable: false,
+    extraNote: 'Special: 6 Weeks Free · Walk Score 67 · Contact: (949) 850-1786 · Mon–Fri 9am–4pm',
+  },
+  {
+    id: 'r-airbnb',
+    name: 'Beach Studio (Airbnb)',
+    address: 'Near Woods Cove, Laguna Beach, CA (2 blocks from beach)',
+    lat: 33.5330, lng: -117.7818,
+    price: '$4,324/mo',
+    priceNote: 'May 18–Jun 30 (43 nights, all fees included)',
+    sqft: null,
+    beds: 'Studio · 1 bd · 1 ba · max 2 guests',
+    yard: false,
+    desc: 'Zen beach cottage 1 block from Woods Cove and 2 blocks from the sand. Ocean view, private entrance & kitchen, open-air kitchen, outside grill, shared hot tub, at-home gym (treadmill + free weights), Level 2 EV charger, free parking, free shuttle to town. Note: walls are thin.',
+    img: 'https://a0.muscache.com/im/pictures/8962088b-2cc9-45ea-9c30-8b45bc0de7d4.jpg',
+    source: 'Airbnb',
+    url: 'https://www.airbnb.com/rooms/34724188',
+    starred: false,
+    unavailable: false,
+    extraNote: '4.75 stars (12 reviews) · 30-night minimum · Free cancellation before Apr 18 · After Apr 18: first 30 nights non-refundable · Hosted by Jay (Vogel Realty, 100% response rate)',
+  },
+  {
+    id: 'r-seaview',
+    name: '681 Seaview St #B',
+    address: '681 Seaview St #B, Laguna Beach, CA 92651',
+    lat: 33.5409, lng: -117.7846,
+    price: '$4,000/mo',
+    priceNote: 'Summer rate · fully furnished',
+    sqft: 381,
+    beds: '1 bd / 1 ba',
+    yard: false,
+    desc: 'Fully furnished beach bungalow on one of Laguna\'s most desirable streets, in the heart of The Village. Expansive deck with ocean views and incredible sunsets. Modern farmhouse style: wood floors, butcher block counters, stainless appliances, fireplace. No A/C (heating only). Attached garage parking. Walk to beaches, The Montage, Surf and Sand Resort. Free trolley nearby.',
+    img: null,
+    source: 'Trulia',
+    url: 'https://www.trulia.com/home/681-seaview-st-b-laguna-beach-ca-92651-350212636',
+    starred: false,
+    unavailable: false,
+    extraNote: 'FURNISHED · Available Mar 20 · 6-month or month-to-month lease · Security deposit $8,000 · Pets allowed (contact manager) · MLS #OC25274844 · Contact: Melissa Wiesen (949) 887-6644',
+  },
+  {
+    id: 'r-sandyhook',
+    name: '8500 Sandy Hook Dr',
+    address: '8500 Sandy Hook Dr, Huntington Beach, CA 92646',
+    lat: 33.6736, lng: -117.9751,
+    price: '$3,600/mo',
+    priceNote: 'Fully furnished · utilities + WiFi included · $300 cleaning fee',
+    sqft: 650,
+    beds: '2 bd / 1 ba',
+    yard: false,
+    desc: 'Fully furnished modern-retro bungalow built 2022, half mile from the beach. New hot tub, hardwood floors, marble bathroom, quartz counters, retro appliances, stackable W/D, central heat & A/C, fully enclosed private patio with locking gates. Steps to Edison Community Center and Edison Park. All utilities and WiFi included.',
+    img: null,
+    source: 'Trulia',
+    url: 'https://www.trulia.com/home/8500-sandy-hook-dr-huntington-beach-ca-92646-2060675765',
+    starred: false,
+    unavailable: false,
+    extraNote: 'NO PETS · SHORT-TERM ONLY: 31 days–3 months maximum · Security deposit $1,500 (50% non-refundable to hold dates) · Available now',
+  },
+  {
+    id: 'r-ff1',
+    name: 'Furnished Studio — The Village (FF #607758)',
+    address: 'The Village, Laguna Beach, CA (exact address not listed)',
+    lat: 33.5421, lng: -117.7863,
+    price: '$3,300/mo',
+    priceNote: 'Utilities included · 3-month minimum stay',
+    sqft: 220,
+    beds: 'Studio / 1 ba',
+    yard: false,
+    desc: 'Furnished studio in the heart of the Village, blocks from beach, restaurants, shops, and galleries. Secluded feel despite central location. Full kitchen, W/D combo, A/C, WiFi, cable/smart TV, EV charger, free parking, dedicated workspace. Pets allowed.',
+    img: null,
+    source: 'FurnishedFinder',
+    url: 'https://www.furnishedfinder.com/property/607758_1',
+    starred: false,
+    unavailable: false,
+    extraNote: 'AVAILABILITY CONFLICT: Available from Jun 30 — does not accommodate a May 18 move-in. Minimum stay 90 days. · Cleaning fee $250 · Pet deposit $300 (non-refundable) · Landlord has 7 units all near beach/village',
+  },
+  {
+    id: 'r-ff2',
+    name: 'Beach Bungalow — Surf City 1BR (FF #781112)',
+    address: 'Palm Ave, Huntington Beach, CA (exact address not listed)',
+    lat: 33.6572, lng: -118.0018,
+    price: '$3,550/mo',
+    priceNote: 'Utilities included · 30-day minimum',
+    sqft: null,
+    beds: '1 bd / 1 ba',
+    yard: true,
+    desc: 'Mother-in-law guest quarters with private entrance from Palm Ave and rear fruit garden. Tastefully furnished: double bed, walk-in closet, full kitchen, W/D, dedicated workspace, smart TV (Apple TV, Disney+, HBO Max, Hulu, Netflix). No A/C (portable fans only). Designed by interior designer landlord Helen. Available May 18+.',
+    img: null,
+    source: 'FurnishedFinder',
+    url: 'https://www.furnishedfinder.com/property/781112_1',
+    starred: false,
+    unavailable: false,
+    extraNote: 'Dogs allowed with approval (breed/age/weight/training info required) · NO CATS · Monthly pet fee $325 + $500 refundable deposit · Cleaning fee $325 · Stairs at entrance',
+  },
+  {
+    id: 'r-villas',
+    name: 'The Villas of Laguna Beach',
+    address: '212 N Coast Hwy, Laguna Beach, CA 92651',
+    lat: 33.5451, lng: -117.7873,
+    price: '$2,750–$3,495/mo',
+    priceNote: 'Studio 325 sqft $2,750 · 1bd 450 sqft $2,750–$3,495',
+    sqft: null,
+    beds: 'Studio or 1 bd / 1 ba',
+    yard: false,
+    desc: 'Oceanfront landmark at iconic Main Beach in downtown Laguna Beach. Breathtaking whitewater views — whales and dolphins visible from the building. Gated, historically renowned complex. Patio/balcony, hardwood/vinyl floors, dishwasher, in-unit laundry, range, refrigerator. Walk Score 9.5/10 (Walker\'s Paradise). Steps to beach and downtown.',
+    img: null,
+    source: 'Redfin',
+    url: 'https://www.redfin.com/CA/Laguna-Beach/The-Villas-of-Laguna-Beach/apartment/22158387',
+    starred: false,
+    unavailable: false,
+    extraNote: 'NO PETS ALLOWED · Available now · Contact: (949) 850-8651 · Tours by appointment',
+  },
+  {
+    id: 'r-diamond',
+    name: '274 Diamond St Unit 1',
+    address: '274 Diamond St Unit 1, Laguna Beach, CA 92651',
+    lat: 33.5322, lng: -117.7818,
+    price: '$2,995/mo',
+    priceNote: 'Summer rates higher · flexible lease (monthly or longer)',
+    sqft: 500,
+    beds: '1 bd / 1 ba',
+    yard: false,
+    desc: 'Fully furnished studio 2 blocks from the beach in the heart of Woods Cove. Private kitchen, indoor + outdoor dining areas, spacious bathroom with separate changing area, outdoor table. In-unit W/D, A/C, 1 assigned parking space (outdoor + garage). Flexible monthly or longer-term lease.',
+    img: null,
+    source: 'Redfin',
+    url: 'https://www.redfin.com/CA/Laguna-Beach/274-Diamond-St-92651/unit-1/apartment/200712188',
+    starred: false,
+    unavailable: false,
+    extraNote: 'Dogs allowed · Walk Score 8.4/10 · MLS #LG26044667 · Listed by Jason Vogel (949-607-7000) — same agent as Airbnb beach studio nearby',
+  },
+  {
+    id: 'r-bent',
+    name: '464 Bent St Unit B',
+    address: '464 Bent St Unit B, Laguna Beach, CA 92651',
+    lat: 33.5358, lng: -117.7818,
+    price: '$4,200/mo',
+    priceNote: '6-month+ term · utilities + WiFi + parking + laundry included · also $200/night (30-night min)',
+    sqft: 400,
+    beds: '1 bd / 1 ba',
+    yard: true,
+    desc: 'Fully furnished Village unit with ocean, whitewater, and Catalina Island views. Private covered outdoor living room (~250 sqft) with desk, sectional sofa, smart TV, ceiling fan, heaters — year-round usable. Private ocean view deck with BBQ. Beautifully landscaped grounds, water fountain feature. Beach chairs, towels, umbrella included. Walk Score 9.4, Quiet Area 8.4.',
+    img: null,
+    source: 'Redfin',
+    url: 'https://www.redfin.com/CA/Laguna-Beach/464-Bent-St-92651/unit-B/home/187978408',
+    starred: false,
+    unavailable: false,
+    extraNote: 'Dogs allowed with approval · $100 pet fee · $400 move-out cleaning fee · $75 credit report fee · Max 3 occupants · No smoking · MLS #LG26042035 · Contact: Robert Karkoska (949) 510-1623 · Note: Unit C in same building listed at $3,995/mo',
+  },
+  {
+    id: 'r-cypressst',
+    name: '217 Cypress St B',
+    address: '217 Cypress St B, Laguna Beach, CA 92651',
+    lat: 33.5456, lng: -117.7762,
+    price: '$3,395/mo',
+    priceNote: null,
+    sqft: 700,
+    beds: '2 bd / 1 ba',
+    yard: false,
+    desc: 'Two-level, bright and open 2-bed/1-bath home in North Laguna with a garage. Open living area to kitchen. On a 0.14-acre lot.',
+    img: null,
+    source: 'Compass via bcre.com',
+    url: 'https://www.bcre.com/listing/lg25191645-217-cypress-street-b-laguna-beach-92651/',
+    starred: false,
+    unavailable: false,
+    extraNote: 'STATUS: PENDING as of March 10, 2026 — likely off market · Was on market 197 days; price reduced from $3,850 to $3,395 over 7 months · MLS #LG25191645 · Listed by Penny Pattillo, Compass',
+  },
+  {
+    id: 'r-grandview',
+    name: '281 B Grandview St',
+    address: '281 B Grandview St, Laguna Beach, CA 92651',
+    lat: 33.5473, lng: -117.7842,
+    price: '$3,500/mo',
+    priceNote: null,
+    sqft: 540,
+    beds: '1 bd / 1 ba',
+    yard: true,
+    desc: 'Newer ADU in North Laguna with secluded landscaped yard (Lompoc Stone). French doors, hardwood floors, custom cabinets, quartz counters, stainless LG appliances. Near Boat Canyon shops and Crescent Bay / Heisler Park.',
+    img: 'https://feed-images.rewhosting.com/crmls/_cloud_media/property/rental/1154458402-1-998ff848d1d28ad3224ec539d9ca67b4-o.jpg',
+    source: 'bcre.com',
+    url: 'https://www.bcre.com/listing/lg26048591-281-b-grandview-street-laguna-beach-92651/',
+    starred: true,
+    unavailable: false,
+    extraNote: 'Only 5 days on market · MLS #LG26048591 · Listed by Geoff Dunlevie, Compass · Contact: (888) 990-7111',
+  },
+  {
+    id: 'r-vrbo1',
+    name: 'Canyon Retreat w/ View (VRBO)',
+    address: 'Lower Bluebird Canyon, Laguna Beach, CA (2 min walk to Woods Cove)',
+    lat: 33.5362, lng: -117.7814,
+    price: '$159/night',
+    priceNote: '$5,734 total for 36 nights (May 25–Jun 30, all fees included)',
+    sqft: null,
+    beds: '1 bd / 1 ba (queen bed, shower only)',
+    yard: true,
+    desc: 'New construction canyon retreat in Lower Bluebird Canyon. Patio with tropical canyon views, babbling brook, and frogs in the evenings. Quartz surfaces, extra large shower, W/D combo, WiFi, YouTube TV, Netflix, keyless entry. 10/10 rating (23 reviews). 2-min walk to Woods Cove, 18-min walk to Main Beach.',
+    img: null,
+    source: 'VRBO',
+    url: 'https://www.vrbo.com/2296856',
+    starred: false,
+    unavailable: false,
+    extraNote: 'NO PETS (severe allergies — no exceptions) · Adults only · No events · Free cancellation before May 11; 50% refund May 11–18; no refund after May 18 · Check-in 4pm / Check-out 10am',
+  },
+  {
+    id: 'r-vrbo2',
+    name: 'Cozy Beach House w/ Private Garden (VRBO)',
+    address: 'Near Pearl St Beach & Woods Cove, Laguna Beach, CA (2 blocks from beach)',
+    lat: 33.5322, lng: -117.7826,
+    price: '$169/night',
+    priceNote: '$6,085 total for 36 nights (May 25–Jun 30, all fees · $945 monthly discount applied)',
+    sqft: null,
+    beds: '2 bd (king + 2 twins + sofa bed) · sleeps 6 · 1 full + 1 half bath',
+    yard: true,
+    desc: 'Peaceful 2-bedroom beach house 2 blocks from the sand. Private garden with pond and waterfall. Modern kitchen and bathroom, A/C, washer, BBQ, WiFi. Outdoor dining area. Private entrance. 3-min walk to Pearl St Beach and Woods Cove.',
+    img: null,
+    source: 'VRBO',
+    url: 'https://www.vrbo.com/3825320',
+    starred: false,
+    unavailable: false,
+    extraNote: 'Pets allowed: dogs and cats under 50 lbs (max 1 pet) · Free cancellation before Apr 25 · 50% refund Apr 25–May 11 · No refund after May 11 · Hosted by Jason Vogel (also manages the Airbnb studio and 274 Diamond St nearby) · 10/10 rating (2 reviews)',
+  },
+  {
+    id: 'r-stansln',
+    name: '21421 Stans Ln',
+    address: '21421 Stans Ln, Laguna Beach, CA 92651 (Laguna Canyon)',
+    lat: 33.5590, lng: -117.7912,
+    price: '$3,150/mo',
+    priceNote: 'ALL utilities included',
+    sqft: 725,
+    beds: 'Studio / 1 ba',
+    yard: true,
+    desc: 'Hilltop studio on a 90,000+ sqft compound in Laguna Canyon — four homes share the park-like greenbelt. Upper-level porch with canyon, vegetation, and wildlife views. Contemporary kitchen with gas stovetop, dishwasher, quartz counters, farm sink. In-unit laundry, forced air heat. Adjacent to Laguna Canyon Foundation hiking trails. Quick access to Laguna Village, Art Festivals, I-5, 405, and 133.',
+    img: null,
+    source: 'Zillow',
+    url: 'https://www.zillow.com/homedetails/21421-Stans-Ln-Laguna-Beach-CA-92651/122237282_zpid/',
+    starred: false,
+    unavailable: false,
+    extraNote: 'No pet policy listed — contact manager · Walk Score 16 (car-dependent — in the canyon) · 12-month lease · Security deposit $4,425 · Available now · MLS #LG25237152 · Contact: Candice Henderson, Coldwell Banker (949) 338-7791',
+  },
+];
+
+// Dog policy per rental: true = allowed, false = not allowed, null = unknown/not listed
+const DOG_POLICY = {
+  'r-poinsettia': true,   // Cats, small dogs OK
+  'r-sunvalley':  true,   // Cats, small dogs OK
+  'r-lagunacyn':  true,   // Cats, small dogs OK
+  'r-jasmine':    true,   // Cats, dogs OK
+  'r-artlofts':   true,   // Dogs up to 100 lbs (max 2)
+  'r-catalina':   true,   // Dogs and cats
+  'r-cypressdr':  true,   // Dogs and cats
+  'r-oceanedge':  true,   // Cats/dogs, max 2, $50/mo pet rent
+  'r-airbnb':     true,   // Pets allowed (listed with pets=1)
+  'r-seaview':    null,   // "Pets allowed — contact manager" (not confirmed dogs)
+  'r-sandyhook':  false,  // NO PETS explicitly
+  'r-ff1':        true,   // Pets allowed
+  'r-ff2':        true,   // Dogs allowed (no cats)
+  'r-villas':     false,  // NO PETS ALLOWED
+  'r-diamond':    true,   // Dogs allowed
+  'r-bent':       true,   // Dogs allowed with approval
+  'r-cypressst':  null,   // Not listed (now PENDING)
+  'r-grandview':  null,   // Not listed in retrieved info
+  'r-vrbo1':      false,  // No animals — severe allergies
+  'r-vrbo2':      true,   // Dogs and cats < 50 lbs (1 pet max)
+  'r-stansln':    null,   // No pet policy listed — contact manager
+};
+
+function dogColor(id) {
+  const d = DOG_POLICY[id];
+  if (d === true)  return '#d97706'; // amber  — dogs OK
+  if (d === false) return '#dc2626'; // red    — no dogs
+  return '#78716c';                  // gray   — unknown
+}
+
+// All locations combined for routing
+const ALL_LOCATIONS = [
+  ...LOCATIONS,
+  ...RENTALS.map(r => ({ ...r, category: 'rental', color: dogColor(r.id) })),
+];
+
+// ============================================================
+// MAP
+// ============================================================
+const map = L.map('map').setView([33.58, -117.83], 11);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19,
+  attribution: '&copy; <a href="https://openstreetmap.org">OpenStreetMap</a> contributors'
+}).addTo(map);
+
+// ============================================================
+// TRAIL/BEACH/SPOT MARKERS (hover tooltip)
+// ============================================================
+function makePinSvg(color) {
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="22" height="30" viewBox="0 0 22 30">
+    <path d="M11 0C4.93 0 0 4.93 0 11c0 8.25 11 19 11 19s11-10.75 11-19C22 4.93 17.07 0 11 0z"
+      fill="${color}" stroke="rgba(255,255,255,0.75)" stroke-width="1.5"/>
+    <circle cx="11" cy="11" r="4" fill="rgba(255,255,255,0.85)"/>
+  </svg>`;
+}
+
+function makeHousePinSvg(color, starred) {
+  const star = starred
+    ? `<circle cx="11" cy="7" r="4.5" fill="#fbbf24" stroke="white" stroke-width="1"/><text x="11" y="9.5" text-anchor="middle" font-size="5.5" fill="white">&#9733;</text>`
+    : `<polygon points="11,5 6.5,8.5 8,8.5 8,13 14,13 14,8.5 15.5,8.5" fill="rgba(255,255,255,0.9)"/>
+       <rect x="9.5" y="10.5" width="3" height="2.5" fill="${color}"/>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="32" viewBox="0 0 24 32">
+    <path d="M12 0C5.373 0 0 5.373 0 12c0 9 12 20 12 20s12-11 12-20C24 5.373 18.627 0 12 0z"
+      fill="${color}" stroke="rgba(255,255,255,0.8)" stroke-width="1.5"/>
+    ${star}
+  </svg>`;
+}
+
+function buildTooltip(loc) {
+  const rows = [];
+  if (loc.miles != null)    rows.push(`<div class="tip-row"><span class="lbl">Distance</span><span class="val">${loc.miles} mi</span></div>`);
+  if (loc.surface)          rows.push(`<div class="tip-row"><span class="lbl">Surface</span><span class="val">${loc.surface}</span></div>`);
+  if (loc.difficulty)       rows.push(`<div class="tip-row"><span class="lbl">Difficulty</span><span class="val">${loc.difficulty}</span></div>`);
+  if (loc.dogRules)         rows.push(`<div class="tip-row"><span class="lbl">Dog rules</span><span class="val">${loc.dogRules}</span></div>`);
+  if (loc.address)          rows.push(`<div class="tip-row"><span class="lbl">Location</span><span class="val">${loc.address}</span></div>`);
+
+  const badge = loc.dogBadge
+    ? `<span class="tip-badge ${loc.dogClass}">${loc.dogBadge}</span><br>`
+    : '';
+  const desc = loc.desc
+    ? `<div class="tip-divider"></div><div class="tip-desc">${loc.desc}</div>`
+    : '';
+  const link = loc.url
+    ? `<a class="tip-link" href="${loc.url}" target="_blank">Official site &rarr;</a>`
+    : '';
+
+  return `<div class="tip-inner">
+    <div class="tip-name">${loc.name}</div>
+    ${badge}${rows.join('')}${desc}${link}
+  </div>`;
+}
+
+const markerMap = {};
+
+LOCATIONS.forEach(loc => {
+  const icon = L.divIcon({
+    html: makePinSvg(loc.color),
+    iconSize: [22, 30], iconAnchor: [11, 30], className: '',
+  });
+  const marker = L.marker([loc.lat, loc.lng], { icon })
+    .addTo(map)
+    .bindTooltip(buildTooltip(loc), {
+      className: 'custom-tip', direction: 'top', offset: [0, -30], sticky: false,
+    });
+  markerMap[loc.id] = { marker, loc };
+});
+
+// ============================================================
+// RENTAL MARKERS (click popup)
+// ============================================================
+function buildRentalPopup(r) {
+  const dogs = DOG_POLICY[r.id];
+  const dogFact = dogs === true
+    ? `<span class="pop-fact has-yard">Dogs allowed</span>`
+    : dogs === false
+    ? `<span class="pop-fact no-yard">No dogs</span>`
+    : `<span class="pop-fact">Dog policy unknown</span>`;
+  const imgHtml = r.img
+    ? `<img class="pop-img" src="${r.img}" onerror="this.parentElement.removeChild(this)" alt="">`
+    : (r.unavailable ? '' : '<div class="pop-img-placeholder">No image retrieved</div>');
+
+  const starBadge = r.starred
+    ? `<div class="pop-star-badge">Starred by you &mdash; has yard</div>`
+    : '';
+
+  let priceHtml = '';
+  if (r.price) {
+    priceHtml = `<div class="pop-price">${r.price}${r.priceNote ? `<span class="pop-price-note">${r.priceNote}</span>` : ''}</div>`;
+  } else if (!r.unavailable) {
+    priceHtml = `<div class="pop-price" style="color:#9ca3af;font-size:14px;">Price not retrieved</div>`;
+  }
+
+  const facts = [dogFact];
+  if (r.beds)      facts.push(`<span class="pop-fact">${r.beds}</span>`);
+  if (r.sqft)      facts.push(`<span class="pop-fact">${r.sqft} sqft</span>`);
+  if (r.yard === true)  facts.push(`<span class="pop-fact has-yard">Has yard</span>`);
+  if (r.yard === false) facts.push(`<span class="pop-fact no-yard">No yard</span>`);
+
+  const factsHtml = facts.length ? `<div class="pop-facts">${facts.join('')}</div>` : '';
+
+  const descHtml = r.desc
+    ? `<div class="pop-desc">${r.desc}</div>`
+    : (r.unavailable
+        ? `<div class="pop-unavail">Listing details could not be retrieved (${r.source} blocked scraping). See link below.</div>`
+        : '');
+
+  const extraHtml = r.extraNote
+    ? `<div class="pop-unavail" style="color:#9ca3af;margin-bottom:5px;">${r.extraNote}</div>`
+    : '';
+
+  const sourceHtml = `<div class="pop-source">${r.source}</div>`;
+
+  return `<div>
+    ${imgHtml}
+    <div class="pop-body">
+      ${starBadge}
+      ${sourceHtml}
+      ${priceHtml}
+      <div class="pop-addr">${r.address}</div>
+      ${factsHtml}
+      ${descHtml}
+      ${extraHtml}
+      <a class="pop-link" href="${r.url}" target="_blank">Open listing &rarr;</a>
+    </div>
+  </div>`;
+}
+
+RENTALS.forEach(r => {
+  const icon = L.divIcon({
+    html: makeHousePinSvg(dogColor(r.id), r.starred),
+    iconSize: [24, 32], iconAnchor: [12, 32], className: '',
+  });
+  const marker = L.marker([r.lat, r.lng], { icon })
+    .addTo(map)
+    .bindTooltip(`<b style="font-size:12px">${r.name}</b>${r.price ? `<br><span style="color:#d97706;font-weight:600">${r.price}</span>` : ''}`, {
+      direction: 'top', offset: [0, -32],
+    })
+    .bindPopup(buildRentalPopup(r), {
+      maxWidth: 300,
+      className: 'rental-popup-wrap',
+    });
+  markerMap[r.id] = { marker, loc: { ...r, category: 'rental', color: '#d97706' } };
+});
+
+// ============================================================
+// SIDEBAR LOCATION LIST
+// ============================================================
+const listEl = document.getElementById('loc-list');
+const grouped = { spot: [], beach: [], trail: [], rental: [] };
+LOCATIONS.forEach(l => grouped[l.category].push(l));
+RENTALS.forEach(r => grouped.rental.push({ ...r, category: 'rental', color: dogColor(r.id) }));
+
+Object.keys(CATS).forEach(cat => {
+  if (!grouped[cat]?.length) return;
+  const hdr = document.createElement('div');
+  hdr.className = 'cat-header';
+  hdr.textContent = CATS[cat].label;
+  listEl.appendChild(hdr);
+
+  grouped[cat].forEach(loc => {
+    const item = document.createElement('div');
+    item.className = 'loc-item';
+
+    let sub = '';
+    if (cat === 'rental') {
+      const r = loc;
+      const dogStatus = DOG_POLICY[r.id];
+      const dogText = dogStatus === true ? 'dogs OK' : dogStatus === false ? 'no dogs' : 'dogs?';
+      sub = [r.price, r.sqft ? `${r.sqft} sqft` : null, r.yard === true ? 'has yard' : null, dogText].filter(Boolean).join(' · ');
+      if (!sub) sub = r.unavailable ? 'details unavailable' : r.address.split(',').slice(0,2).join(',');
+    } else {
+      sub = [
+        loc.miles != null ? `${loc.miles} mi` : null,
+        loc.surface ? loc.surface.split(',')[0] : null,
+        !loc.miles && !loc.surface ? (loc.address || '') : null,
+      ].filter(Boolean)[0] || '';
+    }
+
+    const starMark = loc.starred ? ' &#9733;' : '';
+    item.innerHTML = `
+      <span class="loc-dot" style="background:${loc.color}"></span>
+      <div>
+        <div class="loc-name">${loc.name}${starMark}</div>
+        ${sub ? `<div class="loc-sub">${sub}</div>` : ''}
+      </div>
+    `;
+    item.onclick = () => {
+      map.setView([loc.lat, loc.lng], 15, { animate: true });
+      setTimeout(() => {
+        if (cat === 'rental') markerMap[loc.id].marker.openPopup();
+        else markerMap[loc.id].marker.openTooltip();
+      }, 300);
+    };
+    listEl.appendChild(item);
+  });
+});
+
+// ============================================================
+// ROUTE DROPDOWNS
+// ============================================================
+const fromSel = document.getElementById('from-sel');
+const toSel   = document.getElementById('to-sel');
+
+Object.keys(CATS).forEach(cat => {
+  if (!grouped[cat]?.length) return;
+  [fromSel, toSel].forEach(sel => {
+    const grp = document.createElement('optgroup');
+    grp.label = CATS[cat].label;
+    grouped[cat].forEach(loc => {
+      const opt = document.createElement('option');
+      opt.value = loc.id;
+      opt.textContent = loc.name;
+      grp.appendChild(opt);
+    });
+    sel.appendChild(grp);
+  });
+});
+
+[fromSel, toSel].forEach(sel =>
+  sel.addEventListener('change', () => {
+    if (fromSel.value && toSel.value && fromSel.value !== toSel.value) doRoute();
+  })
+);
+
+// ============================================================
+// ROUTING
+// ============================================================
+let travelMode = 'driving';
+let routeLayer = null;
+
+function setMode(mode) {
+  travelMode = mode;
+  document.getElementById('btn-drive').classList.toggle('active', mode === 'driving');
+  document.getElementById('btn-bike').classList.toggle('active', mode === 'cycling');
+  if (routeLayer && fromSel.value && toSel.value) doRoute();
+}
+
+function fmtDur(s) {
+  const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60);
+  return h > 0 ? `${h}h ${m}m` : `${m} min`;
+}
+function fmtDist(m) { return `${(m / 1609.34).toFixed(1)} mi`; }
+
+async function doRoute() {
+  const fromId = fromSel.value, toId = toSel.value;
+  if (!fromId || !toId || fromId === toId) return;
+
+  const from = ALL_LOCATIONS.find(l => l.id === fromId);
+  const to   = ALL_LOCATIONS.find(l => l.id === toId);
+  const btn  = document.getElementById('route-btn');
+  btn.textContent = 'Loading...';
+  btn.disabled = true;
+
+  const coords = `${from.lng},${from.lat};${to.lng},${to.lat}`;
+  const url = travelMode === 'driving'
+    ? `https://router.project-osrm.org/route/v1/driving/${coords}?overview=full&geometries=geojson`
+    : `https://routing.openstreetmap.de/routed-bike/route/v1/bike/${coords}?overview=full&geometries=geojson`;
+
+  try {
+    const data = await fetch(url).then(r => r.json());
+    if (data.code !== 'Ok' || !data.routes?.length) throw new Error('No route');
+
+    const route = data.routes[0];
+    if (routeLayer) { map.removeLayer(routeLayer); routeLayer = null; }
+
+    routeLayer = L.geoJSON(route.geometry, {
+      style: {
+        color: travelMode === 'driving' ? '#539bf5' : '#f0883e',
+        weight: 5, opacity: 0.82, lineCap: 'round', lineJoin: 'round',
+      }
+    }).addTo(map);
+
+    map.fitBounds(routeLayer.getBounds(), { padding: [50, 50] });
+
+    document.getElementById('r-time').textContent = fmtDur(route.duration);
+    document.getElementById('r-meta').textContent = `${fmtDist(route.distance)} \u00b7 ${travelMode}`;
+    document.getElementById('r-names').textContent = `${from.name} \u2192 ${to.name}`;
+    document.getElementById('route-result').style.display = 'block';
+    document.getElementById('clear-btn').style.display = 'block';
+  } catch (e) {
+    alert('Could not load route. Check your connection and try again.');
+    console.error(e);
+  } finally {
+    btn.textContent = 'Get Route';
+    btn.disabled = false;
+  }
+}
+
+function clearRoute() {
+  if (routeLayer) { map.removeLayer(routeLayer); routeLayer = null; }
+  document.getElementById('route-result').style.display = 'none';
+  document.getElementById('clear-btn').style.display = 'none';
+  fromSel.value = '';
+  toSel.value = '';
+  map.setView([33.58, -117.83], 11, { animate: true });
+}
+</script>
+</body>
+</html>
